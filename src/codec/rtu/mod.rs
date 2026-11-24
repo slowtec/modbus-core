@@ -148,8 +148,10 @@ pub const fn request_pdu_len(adu_buf: &[u8]) -> Result<Option<usize>> {
         0x01..=0x06 => Some(5),
         0x07 | 0x0B | 0x0C | 0x11 => Some(1),
         0x0F | 0x10 => {
-            if adu_buf.len() > 4 {
-                Some(6 + adu_buf[4] as usize)
+            if adu_buf.len() > 6 {
+                // byte count is the 7th byte of the ADU:
+                // slave | function | address(2) | quantity(2) | byte count | data...
+                Some(6 + adu_buf[6] as usize)
             } else {
                 // incomplete frame
                 None
@@ -251,11 +253,11 @@ mod tests {
         assert_eq!(request_pdu_len(buf).unwrap(), Some(1));
 
         buf[1] = 0x0F;
-        buf[4] = 99;
+        buf[6] = 99; // byte count
         assert_eq!(request_pdu_len(buf).unwrap(), Some(105));
 
         buf[1] = 0x10;
-        buf[4] = 99;
+        buf[6] = 99; // byte count
         assert_eq!(request_pdu_len(buf).unwrap(), Some(105));
 
         buf[1] = 0x11;
@@ -352,6 +354,32 @@ mod tests {
     mod frame_decoder {
 
         use super::*;
+
+        #[test]
+        fn decode_rtu_write_multiple_registers_request() {
+            // Regression test: the byte count lives at offset 6 of the ADU,
+            // not at offset 4 (that one is the high byte of the quantity).
+            // Reading the wrong offset made `extract_frame` slice the frame
+            // short, so every WriteMultipleRegisters request failed the CRC check.
+            let buf = &[
+                0x01, // slave address
+                0x10, // function code: WriteMultipleRegisters
+                0x00, // address hi
+                0x00, // address lo
+                0x00, // quantity hi
+                0x02, // quantity lo
+                0x04, // byte count
+                0x00, 0x0A, // first register
+                0x01, 0x02, // second register
+                0x53, // crc (low byte first)
+                0xFC, // crc
+            ];
+            let (frame, location) = decode(DecoderType::Request, buf).unwrap().unwrap();
+            assert_eq!(frame.slave, 0x01);
+            assert_eq!(frame.pdu.len(), 10);
+            assert_eq!(location.start, 0);
+            assert_eq!(location.size, buf.len());
+        }
 
         #[test]
         fn extract_partly_received_rtu_frame() {

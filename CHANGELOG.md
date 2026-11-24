@@ -15,6 +15,9 @@
 - Removed `modbus_core::packed_coils_len`, it is now implemented via `CoilQuantity::packed_len`.
 - `modbus_core::pack_coils` now takes an iterator over coils instead of a slice of coils, and it returns a `CoilQuantity` instead of a `usize`.
 - Fixed `Request::pdu_len` for `Request::WriteMultipleRegisters` and `Request::ReadWriteMultipleRegisters`
+- Fixed `request_pdu_len` for `WriteMultipleCoils` and `WriteMultipleRegisters` requests: the byte
+  count is located at offset 6 of the ADU, not at offset 4. Decoding such requests failed with a
+  CRC error before.
 
 ## v0.2.0 (2025-09-30)
 
